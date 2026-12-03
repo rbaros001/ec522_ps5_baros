@@ -185,10 +185,59 @@ penalized_race("HOUST")
   # HOUST enters FRED-MD as the log level of housing starts. The months value is by far the best single predictor of next months 
   # The lasso model still beats the ridge model for housing starts. Ridge does worse with the housing starts because the HOUST is enters as the log-level, and therefore the months value is the best predictor of the nest months. This mimicsa sparse proble, where only a few predictors matter. In ridge models, the estimates are best with many predictors that each matter a little bit, a dense problem. 
 
+## ================== ##
+## ======PART 3====== ##
+## ================== ##
 
+# 3.1 The Data
+# 3.1a: vic_elec data are half-hourly
 
+elec <- vic_elec |>
+  index_by(Date = as_date(Time)) |>
+  summarise(Peak = max(Demand) / 1e3,          # peak half-hourly demand (GW)
+            Temp = max(Temperature),           # daily max temperature (C)
+            Holiday = any(Holiday)) |>
+  mutate(Day = wday(Date, label = TRUE),       # day of the week
+         Lag1 = lag(Peak, 1),                  # yesterday's peak
+         Lag7 = lag(Peak, 7),                  # peak one week ago
+         TempLag1 = lag(Temp, 1)) |>           # yesterday's max temperature
+  filter(!is.na(Lag7)) |>
+  as_tibble()
 
+# 3.1b. Make a scatter plot of Peak against Temp, with a title and axis labels.
+ggplot(elec, aes(Temp, Peak)) +
+  geom_point() +
+  labs(title = "Peak Electricity Demand vs Temperature",
+       x = "Temperature (C)", y = "Peak Electricity Demand (GW)") +
+  theme_minimal()
 
+  # The relationship between peak electricity demand and temperature is non-linear and the shape resembles a check mark. As temperature increases, peak electricity demand also increases, but at a decreasing rate. This is likely due to the increased use of air conditioning during hotter days, which drives up electricity demand. However, at very high temperatures, the increase in demand may level off as people may limit their use of air conditioning. There is also a high demand for electricity during colder temperatures. Looking at the scatter plot the points during colder temperatures are more dense, indicating that there is less variability in electricity demand during colder days. This also may indicate that there is a larger number of people demanding electricity during colder days.
+
+# 3.2. Tune Boosting on a Validation Sample
+features <- c("Day", "Holiday", "Temp", "Lag1", "Lag7")
+
+fit_xgb <- function(d, depth, eta, rounds) {
+  xgboost(x = d[features], y = d$Peak, nrounds = rounds, max_depth = depth,
+          learning_rate = eta, nthreads = 1, seed = 422)
+}
+
+tr <- filter(elec, year(Date) == 2012)
+va <- filter(elec, year(Date) == 2013)
+
+xgb_grid <- expand_grid(depth = c(2, 4, 6), eta = c(0.05, 0.3), rounds = c(100, 500))
+xgb_grid$val_rmse <- NA
+for (i in 1:nrow(xgb_grid)) {
+  m <- fit_xgb(tr, xgb_grid$depth[i], xgb_grid$eta[i], xgb_grid$rounds[i])
+  xgb_grid$val_rmse[i] <- sqrt(mean((va$Peak - predict(m, va[features]))^2))
+}
+xgb_grid <- arrange(xgb_grid, val_rmse)
+xgb_grid
+best <- xgb_grid[1, ]
+
+# How many combinations of tuning parameters does the code given above try? Which combination is chosen? Do deeper trees do better or worse than shallow ones?
+  # The code tries a total of 12 combinations of tuning parameters. This is calculated by multiplying the number of options for each parameter: 3 depths (2, 4, 6) * 2 learning rates (0.05, 0.3) * 2 rounds (100, 500) = 12 combinations.
+  # The combination that is chosen is depth = 4, eta = 0.3
+  # Deeper trees (depth = 6) do worse than shallower ones (depth = 2 or 4). The best combination has a depth of 4, which suggests that a moderate depth is optimal for this dataset. Deeper trees may overfit the training data, leading to worse performance on the validation set.
 
 
 
