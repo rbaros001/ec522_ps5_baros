@@ -239,6 +239,59 @@ best <- xgb_grid[1, ]
   # The combination that is chosen is depth = 4, eta = 0.3
   # Deeper trees (depth = 6) do worse than shallower ones (depth = 2 or 4). The best combination has a depth of 4, which suggests that a moderate depth is optimal for this dataset. Deeper trees may overfit the training data, leading to worse performance on the validation set.
 
+# 3.3 The Horse Race 
+  # TS-CV using a test sample that includes every day of 2014. The forecast horizon is \(h=1\) day ahead. The training sample is an expanding window, and to speed things up, we re-estimate the models every 28 days
+    # a seasonal random walk (the peak on the same day last week)
+    # a regression that is linear in temperature
+    # a regression with temperature and temperature squared
+    # a random forest
+    # boosting with the tuning parameters chosen in 3.2
+    # test_dates <- elec$Date[year(elec$Date) == 2014]
+    # refit_dates <- test_dates[seq(1, length(test_dates), by = 28)]
+
+test_dates <- elec$Date[year(elec$Date) == 2014]
+refit_dates <- test_dates[seq(1, length(test_dates), by = 28)]
+
+elec_fc <- NULL
+for (k in seq_along(refit_dates)) {
+  start <- refit_dates[k]
+  end <- if (k < length(refit_dates)) refit_dates[k + 1] - 1 else max(elec$Date)
+  train <- filter(elec, Date < start)
+  test <- filter(elec, Date >= start, Date <= end)
+  m_lin  <- lm(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train)
+  m_quad <- lm(Peak ~ Day + Holiday + Temp + I(Temp^2) + Lag1 + Lag7, data = train)
+  m_rf   <- ranger(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train, seed = 422)
+  m_xgb  <- fit_xgb(train, best$depth, best$eta, best$rounds)
+  elec_fc <- bind_rows(elec_fc, tibble(
+    Date = test$Date, Actual = test$Peak,
+    srw = test$Lag7,
+    linear = predict(m_lin, test),
+    quadratic = predict(m_quad, test),
+    forest = predict(m_rf, test)$predictions,
+    boosting = predict(m_xgb, test[features])))
+}
+
+elec_accuracy <- function(fc) {
+  fc |>
+    pivot_longer(-c(Date, Actual), names_to = "Model", values_to = "Forecast") |>
+    group_by(Model) |>
+    summarise(RMSE = sqrt(mean((Actual - Forecast)^2)),
+              MAE = mean(abs(Actual - Forecast))) |>
+    arrange(RMSE)
+}
+elec_accuracy(elec_fc)
+
+  # 3.3a: Table of results, compare to daily demands 
+kable(
+  elec_accuracy(elec_fc),
+  digits = 5,
+  col.names = c("Model", "RMSE", "MAE"),
+  caption = "Out-of-Sample Forecast Evaluation: Daily Peak Electricity Demand"
+)
+
+  
+
+
 
 
 
