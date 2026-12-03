@@ -140,6 +140,50 @@ forecast::dm.test(e_ar, e_lasso, h = 1, power = 2)
 
   # The positive 3.8003 DM statistic indicates that the AR(1) model has larger errors, and therefore the lasso model is more accurate. The p-value of 0.00017 indicates that this difference is statistically significant at the 5% level. Therefore, we reject the null hypothesis that the AR(1) and lasso models are equally accurate, and conclude that the lasso model is more accurate than the AR(1).
 
+# 2.4c Plot n_kept over fm_u$date[origins]
+ggplot(tibble(date = fm_u$date[origins], n_kept = n_kept), aes(date, n_kept)) +
+  geom_line() +
+  labs(title = "Number of Series Kept by Lasso Over Time",
+       x = "Date", y = "Number of Series Kept") +
+  theme_minimal()
+
+  # The number of series kept by the lasso model varies over time, with a general trend of decreasing number of series kept as time progresses. This suggests that the lasso model is becoming more selective in the series it keeps as more data becomes available. 
+
+# 2.5 Sparse vs Dense: housing Starts 
+penalized_race <- function(target) {
+  d <- fm |> mutate(y_next = lead(.data[[target]])) |> filter(!is.na(y_next))
+  X <- d |> select(-date, -y_next) |> as.matrix()
+  y <- d$y_next
+  own <- X[, target]
+  train <- d$date < as.Date("1979-12-01")
+  val   <- d$date >= as.Date("1979-12-01") & d$date < as.Date("1989-12-01")
+  lam <- c(ridge = 0, lasso = 1) |>            # choose lambda on the validation sample
+    map_dbl(function(a) {
+      f <- glmnet(X[train, ], y[train], alpha = a, lambda = grid)
+      grid[which.min(colMeans((y[val] - predict(f, X[val, ]))^2))]
+    })
+  origins <- which(d$date >= as.Date("1989-12-01"))
+  e_ar <- e_ridge <- e_lasso <- numeric(length(origins))
+  for (j in seq_along(origins)) {
+    T <- origins[j]
+    tr <- 1:(T - 1)
+    e_ar[j] <- y[T] - sum(coef(lm(y[tr] ~ own[tr])) * c(1, own[T]))
+    f_r <- glmnet(X[tr, ], y[tr], alpha = 0, lambda = grid)
+    f_l <- glmnet(X[tr, ], y[tr], alpha = 1, lambda = grid)
+    e_ridge[j] <- y[T] - predict(f_r, X[T, ], s = lam["ridge"])
+    e_lasso[j] <- y[T] - predict(f_l, X[T, ], s = lam["lasso"])
+  }
+  tibble(target,
+         RMSE_AR = sqrt(mean(e_ar^2)),
+         RMSE_ridge = sqrt(mean(e_ridge^2)),
+         RMSE_lasso = sqrt(mean(e_lasso^2)))
+}
+
+penalized_race("UNRATE")    # should match your results in 2.4
+penalized_race("HOUST")
+
+  # HOUST enters FRED-MD as the log level of housing starts. The months value is by far the best single predictor of next months 
+  # The lasso model still beats the ridge model for housing starts. Ridge does worse with the housing starts because the HOUST is enters as the log-level, and therefore the months value is the best predictor of the nest months. This mimicsa sparse proble, where only a few predictors matter. In ridge models, the estimates are best with many predictors that each matter a little bit, a dense problem. 
 
 
 
