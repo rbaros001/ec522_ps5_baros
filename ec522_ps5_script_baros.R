@@ -1,5 +1,5 @@
 # set working directory 
-setwd("/Users/reganbaros/ec522_ps5_baros/data")
+setwd("/Users/reganbaros/ec522_ps5_baros")
 
 # load package 
 library(tidyverse)
@@ -23,7 +23,7 @@ library(knitr)
   # Validation sample (January 1980–December 1989): used to choose \(\lambda\) (Part 2.2).
   # Test sample (January 1990–December 2019): used for the TS-CV horse race (Part 2.4), with \(\lambda\) held fixed at the values chosen on the validation sample.
 
-fm <- read_csv("fredmd_transformed.csv", show_col_types = FALSE)
+fm <- read_csv("data/fredmd_transformed.csv", show_col_types = FALSE)
 dim(fm)
 
 fm_u <- fm |>
@@ -322,19 +322,95 @@ elec_accuracy(elec_fc2)
 
   # The new feature decreases the RMSE and MAE in both models. The quadratic is not the best overall fit. This tells us that it is important to consider what the data looks like and what features are influencing it. Having a "fancy" model may not accurately capture what is influencing the data, and therefore it may not produce the best results. 
 
+## ================== ##
+## ======PART 4====== ##
+## ================== ##
 
+# 4.1 The Data
+ids <- c("USREC", "GS10", "TB3MS", "UNRATE")
+rec_raw <- map(ids, \(id) fredr(series_id = id) |>
+                 select(date, value) |>
+                 rename(!!id := value)) |>
+  reduce(inner_join, by = "date")
+write_csv(rec_raw, "data/recession_data.csv")
 
+rec_raw <- read_csv("data/recession_data.csv", show_col_types = FALSE)
 
+# 4.2 4.2. The Horse Race at Horizon \(h\)
+rec_race <- function(h) {
+  d <- rec_raw |>
+    mutate(term = GS10 - TB3MS,                    # term spread
+           dunemp = UNRATE - lag(UNRATE, 3),       # 3-month change in unemployment
+           rec_h = lead(USREC, h)) |>              # recession h months later
+    filter(date >= as.Date("1954-01-01"),
+           date <= as.Date("2024-12-01") - months(h))
+  first <- which(d$date == as.Date("1979-12-01"))
+  out <- NULL
+  for (o in first:nrow(d)) {
+    train <- d[1:(o - h), ]                        # outcomes known by month o
+    m_term <- glm(rec_h ~ term, family = binomial, data = train)
+    m_unemp <- glm(rec_h ~ dunemp, family = binomial, data = train)
+    m_both <- glm(rec_h ~ term + dunemp, family = binomial, data = train)
+    m_rf <- ranger(factor(rec_h) ~ term + dunemp, data = train,
+                   probability = TRUE, num.trees = 500)
+    out <- bind_rows(out, tibble(
+      origin = d$date[o],
+      target = d$date[o] + months(h),
+      y = d$rec_h[o],
+      bench = mean(train$rec_h),
+      logit_term = predict(m_term, d[o, ], type = "response"),
+      logit_unemp = predict(m_unemp, d[o, ], type = "response"),
+      logit_both = predict(m_both, d[o, ], type = "response"),
+      forest = predict(m_rf, d[o, ])$predictions[, "1"]))
+  }
+  out
+}
 
+set.seed(422)
+rec_fc_3 <- rec_race(3)
+set.seed(422)
+rec_fc_12 <- rec_race(12)
+saveRDS(rec_fc_3, "results/rec_fc_3.rds")
+saveRDS(rec_fc_12, "results/rec_fc_12.rds")
 
+# 4.3. Brier Scores and AUC
+score <- function(fc) {
+  fc |>
+    pivot_longer(bench:forest, names_to = "Model", values_to = "p") |>
+    group_by(Model) |>
+    summarise(Brier = mean((y - p)^2),
+              AUC = as.numeric(auc(y, p, quiet = TRUE)))
+}
+score(rec_fc_3)
+score(rec_fc_12)
 
+kable(
+  score(rec_fc_3),
+  digits = 5,
+  col.names = c("Model", "Brier Score", "AUC"),
+  caption = "Out-of-Sample Forecast Evaluation: Recession Probability, h=3"
+)
+kable(
+  score(rec_fc_12),
+  digits = 5,
+  col.names = c("Model", "Brier Score", "AUC"),
+  caption = "Out-of-Sample Forecast Evaluation: Recession Probability, h=12"
+)
 
+  # 4.3a: The best predictor a h=3 is the logit_unemp model which has the lowest brier score and the highest AUC. This is a logit model with the change in the unemployment rate over the last three months. When h=12, the best predictor is the logit_term model, which is a logit model with 10-year yield minus 3-month T-bill rate. It makes sense that these models will be different with different forecast horizons because one is using more recent, or short term data, and the logit_term model uses long-term data. As we see through many economic models, the log-term tends to follow a somewhat predictable pattern. In the short run, the unemployment rate is more volatile and can be influenced by many factors, making it a better predictor for short-term recessions. In the long run, the term spread is a better predictor because it reflects market expectations about future economic conditions.
 
+  # 4.3b: The random forest model does much worse than the logit models for both horizons. This could be due to the machine learning model having trouble here because there is not enough data (recessions) for the model to learn from. 
 
+# 4.4. A Closer Look at the Short Horizon
+rec_fc_3 |>
+  ggplot(aes(target)) +
+  geom_area(aes(y = y), fill = "grey85") +
+  geom_line(aes(y = logit_unemp), color = "#D55E00") +
+  labs(title = "Probability of Recession in Three Months, Logit with Unemployment Change",
+       x = "Month being forecast", y = "Probability") +
+  theme_minimal()
 
-
-
-
+    # The forecast does not always give warning before each recession begins and instead tends to rise once the recession has already hit. There even are dips in the probability right before the recession hits. Some potential implications to consider from this are looking at what predictors are being used and evaluating if this is the best predictor for forecasting a recession. If a policy maker were to use these findings, it would be a good idea to investicate other predictors in addition to unemployment. Furthermore, using the past mistakes and models can help inform how to adjust new models to be more accurate. 
 
 
 
