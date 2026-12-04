@@ -292,7 +292,7 @@ kable(
   # The boosting model has the lowest RMSE and MAE, indicating that it is the most accurate model for forecasting daily peak electricity demand.
   # Compared to the total daily demand we found in class, follow similar patters for what models are best. The errors here look smaller than the total errors that were found in class. 
 
-# 3.3b 3.3b. Find the largest peak in the training data (2012–2013). Then, list the days in 2014 when the peak was higher than the 2012–2013 peak:
+# 3.3b Find the largest peak in the training data (2012–2013). Then, list the days in 2014 when the peak was higher than the 2012–2013 peak:
 max(elec$Peak[year(elec$Date) <= 2013])
 elec_fc |> filter(Actual > max(elec$Peak[year(elec$Date) <= 2013]))
   # max 2013: 8.897 
@@ -336,7 +336,7 @@ write_csv(rec_raw, "data/recession_data.csv")
 
 rec_raw <- read_csv("data/recession_data.csv", show_col_types = FALSE)
 
-# 4.2 4.2. The Horse Race at Horizon \(h\)
+# 4.2 The Horse Race at Horizon \(h\)
 rec_race <- function(h) {
   d <- rec_raw |>
     mutate(term = GS10 - TB3MS,                    # term spread
@@ -372,6 +372,7 @@ set.seed(422)
 rec_fc_12 <- rec_race(12)
 saveRDS(rec_fc_3, "results/rec_fc_3.rds")
 saveRDS(rec_fc_12, "results/rec_fc_12.rds")
+
 
 # 4.3. Brier Scores and AUC
 score <- function(fc) {
@@ -410,11 +411,26 @@ rec_fc_3 |>
        x = "Month being forecast", y = "Probability") +
   theme_minimal()
 
-    # The forecast does not always give warning before each recession begins and instead tends to rise once the recession has already hit. There even are dips in the probability right before the recession hits. Some potential implications to consider from this are looking at what predictors are being used and evaluating if this is the best predictor for forecasting a recession. If a policy maker were to use these findings, it would be a good idea to investicate other predictors in addition to unemployment. Furthermore, using the past mistakes and models can help inform how to adjust new models to be more accurate. 
+    # The forecast does not always give warning before each recession begins and instead tends to rise once the recession has already hit. There even are dips in the probability right before the recession hits. Some potential implications to consider from this are looking at what predictors are being used and evaluating if this is the best predictor for forecasting a recession. If a policy maker were to use these findings, it would be a good idea to investigate other predictors in addition to unemployment. Furthermore, using the past mistakes and models can help inform how to adjust new models to be more accurate. 
 
+# 4.4b: ROC curve 
+roc_3 <- roc(rec_fc_3$y, rec_fc_3$logit_unemp, quiet = TRUE)
+plot(roc_3, legacy.axes = TRUE)
 
+rec_fc_3 |>
+  mutate(bin = cut(logit_unemp, c(0, 0.1, 0.2, 0.4, 1))) |>
+  group_by(bin) |>
+  summarise(months = n(),
+            avg_forecast = mean(logit_unemp),
+            share_recession = mean(y))
 
+  # The forecasts are moderately calibrated. The average forecast should closely match the actual share. From the summary, we can see that bins (0, 0.1], (0.1,0.2], and (0.4, 1] forecast too high and (0.2,0.4] forecast too low. 
 
+# 4.4c: forecast probability of a recession in three months is above 25%. Compute the true positive rate and false positive rate of this rule:
+rec_fc_3 |>
+  summarise(TPR = mean(logit_unemp[y == 1] > 0.25),
+            FPR = mean(logit_unemp[y == 0] > 0.25))
+  # the true positive rate is 0.491 and the false positive rate is 0.0582. This means that the model correctly flags 49.1% of the three month ahead recessions, and 5.82% of the time there is a false positive. If a missed recession is more costly to the manufacturer, then they should lower their threshold. With a lower threshold then the manufacturer can change production accordingly and earlier. This however will rise the false positive rates, so there is a trade-off to consider before lowering the treshold too much.
 
 
 
