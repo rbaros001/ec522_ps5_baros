@@ -289,7 +289,60 @@ kable(
   caption = "Out-of-Sample Forecast Evaluation: Daily Peak Electricity Demand"
 )
 
-  
+  # The boosting model has the lowest RMSE and MAE, indicating that it is the most accurate model for forecasting daily peak electricity demand.
+  # Compared to the total daily demand we found in class, follow similar patters for what models are best. The errors here look smaller than the total errors that were found in class. 
+
+# 3.3b 3.3b. Find the largest peak in the training data (2012–2013). Then, list the days in 2014 when the peak was higher than the 2012–2013 peak:
+max(elec$Peak[year(elec$Date) <= 2013])
+elec_fc |> filter(Actual > max(elec$Peak[year(elec$Date) <= 2013]))
+  # max 2013: 8.897 
+  # For these days, compare the forecasts of the forest and boosting with the regression with temperature squared. Explain what you see using what you learned in class about how trees forecast. Why would this matter to a grid operator?
+  # The forecasts the forest and the boosting models are closer to the actual values than the regression with temperature squared. We can see that the relationship is non-linear, and therefore the linear model will fall short in predicting these values every time. Trees can capture complex interactions and non-linearities in the data making them better predictors for this data set, while linear regression models are limited to linear relationships. 
+
+# 3.4. Feature Engineering: Yesterday’s Temperature
+features2 <- c(features, "TempLag1")       # add yesterday's temperature
+
+elec_fc2 <- NULL
+for (k in seq_along(refit_dates)) {
+  start <- refit_dates[k]
+  end <- if (k < length(refit_dates)) refit_dates[k + 1] - 1 else max(elec$Date)
+  train <- filter(elec, Date < start)
+  test <- filter(elec, Date >= start, Date <= end)
+  m_quad2 <- lm(Peak ~ Day + Holiday + Temp + I(Temp^2) + TempLag1 + I(TempLag1^2) +
+                  Lag1 + Lag7, data = train)
+  m_xgb2 <- xgboost(x = train[features2], y = train$Peak, nrounds = best$rounds,
+                    max_depth = best$depth, learning_rate = best$eta,
+                    nthreads = 1, seed = 422)
+  elec_fc2 <- bind_rows(elec_fc2, tibble(
+    Date = test$Date, Actual = test$Peak,
+    quadratic_templag = predict(m_quad2, test),
+    boosting_templag = predict(m_xgb2, test[features2])))
+}
+elec_accuracy(elec_fc2)
+
+  # The new feature decreases the RMSE and MAE in both models. The quadratic is not the best overall fit. This tells us that it is important to consider what the data looks like and what features are influencing it. Having a "fancy" model may not accurately capture what is influencing the data, and therefore it may not produce the best results. 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
